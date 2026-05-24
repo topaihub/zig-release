@@ -120,6 +120,36 @@ Example:
 | `ci` | 👷 CI/CD |
 | `chore` | 🔧 Other |
 
+## First Release
+
+When no prior git tag exists, `zig-release` automatically detects this as a first release:
+
+- Version starts from `0.0.0` and bumps according to the specified strategy (e.g., `patch` → `0.0.1`)
+- Changelog includes all non-merge commits up to `HEAD` (no range filter)
+- No synthesized fake tags — the first-release path is explicit
+
+Recommended repo state before first release: at least one conventional commit so the changelog has content.
+
+## Git Diagnostics
+
+When a git command fails, `zig-release` captures both stdout and stderr from the subprocess and surfaces the exit code. This makes it easier to diagnose issues like missing remotes, auth failures, or dirty working trees.
+
+## Architecture
+
+```
+src/
+├── main.zig        ← thin entry point (bootstrap only)
+├── root.zig        ← package root, re-exports modules
+├── app.zig         ← release orchestration
+├── cli.zig         ← CLI argument parsing
+├── config.zig      ← config defaults + JSON parsing
+├── git.zig         ← git subprocess execution + diagnostics
+├── version.zig     ← version parse/bump/format
+├── template.zig    ← {{token}} rendering
+├── changelog.zig   ← changelog generation + linkification
+└── files.zig       ← file read/write + version replacement
+```
+
 ## Notes
 
 - Existing behavior stays the same if `zig-release.json` is missing.

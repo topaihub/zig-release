@@ -120,6 +120,36 @@ zig build release -- 2.5.0    # 直接指定版本号
 | `ci` | 👷 CI/CD |
 | `chore` | 🔧 其他 |
 
+## 首次发布
+
+当仓库没有任何 git tag 时，`zig-release` 自动识别为首次发布：
+
+- 版本从 `0.0.0` 开始，按指定策略递增（如 `patch` → `0.0.1`）
+- Changelog 包含所有非 merge commit（不做范围过滤）
+- 不会合成假 tag — 首次发布路径是显式处理的
+
+建议首次发布前的仓库状态：至少有一个 conventional commit，这样 changelog 才有内容。
+
+## Git 诊断
+
+当 git 命令失败时，`zig-release` 会捕获子进程的 stdout 和 stderr，并暴露退出码。这让诊断 remote 缺失、认证失败、工作区脏等问题更容易。
+
+## 架构
+
+```
+src/
+├── main.zig        ← 薄入口（仅引导）
+├── root.zig        ← 包根，重导出模块
+├── app.zig         ← 发布编排
+├── cli.zig         ← CLI 参数解析
+├── config.zig      ← 配置默认值 + JSON 解析
+├── git.zig         ← git 子进程执行 + 诊断
+├── version.zig     ← 版本解析/递增/格式化
+├── template.zig    ← {{token}} 渲染
+├── changelog.zig   ← changelog 生成 + 链接化
+└── files.zig       ← 文件读写 + 版本替换
+```
+
 ## 说明
 
 - 如果没有 `zig-release.json`，现有行为保持不变。
