@@ -99,12 +99,7 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cli: CliConfig) !void {
         },
     };
 
-    const previous_tag_display: []const u8 = switch (release_base) {
-        .first_release => "",
-        .from_tag => |tag| tag,
-    };
-
-    const changelog = try changelog_mod.generateChangelog(alloc, cfg, repo_url, previous_tag_display, current_tag, version, date, log);
+    const changelog = try changelog_mod.generateChangelog(alloc, cfg, repo_url, latest_tag, current_tag, version, date, log);
 
     print(io, alloc, "--- CHANGELOG 预览 ---\n{s}\n----------------------\n\n确认发布 {s}? (y/N) ", .{ changelog, current_tag });
 

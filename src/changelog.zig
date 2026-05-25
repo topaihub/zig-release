@@ -3,7 +3,6 @@ const template = @import("template.zig");
 const config_mod = @import("config.zig");
 
 const ReleaseConfig = config_mod.ReleaseConfig;
-const TemplateValues = template.TemplateValues;
 const renderTemplate = template.renderTemplate;
 
 /// Matches "type:", "type(scope):", but not "typewriter" or "fixture".
@@ -20,10 +19,6 @@ fn defaultCommitUrl(alloc: std.mem.Allocator, repo_url: []const u8, hash: []cons
 
 fn defaultReleaseUrl(alloc: std.mem.Allocator, repo_url: []const u8, current_tag: []const u8) ![]const u8 {
     return std.fmt.allocPrint(alloc, "{s}/releases/tag/{s}", .{ repo_url, current_tag });
-}
-
-fn defaultCompareUrl(alloc: std.mem.Allocator, repo_url: []const u8, previous_tag: []const u8, current_tag: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(alloc, "{s}/compare/{s}...{s}", .{ repo_url, previous_tag, current_tag });
 }
 
 fn isUserChar(c: u8) bool {

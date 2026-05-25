@@ -33,6 +33,9 @@ pub fn runRaw(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) !G
 
     var child = std.process.spawn(io, .{ .argv = full.items, .stdout = .pipe, .stderr = .pipe }) catch return GitError.GitSpawnFailed;
 
+    // NOTE: Reading stdout then stderr sequentially. If a git command writes more
+    // than the OS pipe buffer to stderr before flushing stdout, this could deadlock.
+    // In practice git stderr output is small, so this is acceptable for typical usage.
     const stdout_file = child.stdout.?;
     var stdout_buf: std.ArrayListUnmanaged(u8) = .empty;
     defer stdout_buf.deinit(alloc);
@@ -67,11 +70,6 @@ pub fn runRaw(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) !G
         .stderr = try alloc.dupe(u8, stderr_trimmed),
         .exit_code = exit_code,
     };
-}
-
-/// Convenience wrapper that returns stdout only when git exits successfully.
-pub fn runStdout(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) ![]const u8 {
-    return run(io, alloc, argv);
 }
 
 /// Detect the repository URL from `git remote get-url origin`.
