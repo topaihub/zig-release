@@ -26,6 +26,25 @@ pub fn detectReleaseBase(io: std.Io, alloc: std.mem.Allocator) ReleaseBase {
     return .{ .from_tag = result.stdout };
 }
 
+fn printErr(io: std.Io, alloc: std.mem.Allocator, comptime fmt: []const u8, args: anytype) void {
+    const s = std.fmt.allocPrint(alloc, fmt, args) catch return;
+    std.Io.File.stderr().writeStreamingAll(io, s) catch {};
+}
+
+fn requireGitSuccess(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) !git_mod.GitResult {
+    const result = try git_mod.runRaw(io, alloc, argv);
+    if (result.exit_code == 0) return result;
+
+    printErr(io, alloc, "git command failed (exit {d})\nstdout:\n{s}\nstderr:\n{s}\n", .{
+        result.exit_code,
+        result.stdout,
+        result.stderr,
+    });
+    alloc.free(result.stdout);
+    alloc.free(result.stderr);
+    return error.GitFailed;
+}
+
 fn print(io: std.Io, alloc: std.mem.Allocator, comptime fmt: []const u8, args: anytype) void {
     const s = std.fmt.allocPrint(alloc, fmt, args) catch return;
     std.Io.File.stdout().writeStreamingAll(io, s) catch {};
@@ -59,7 +78,8 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cli: CliConfig) !void {
     const next = version_mod.bumpVersion(current, cli.bump, cfg.tag_prefix);
     const version = try version_mod.formatVersion(alloc, next);
     const current_tag = try version_mod.formatTag(alloc, cfg.tag_prefix, next);
-    const date = git_mod.run(io, alloc, &.{ "log", "-1", "--format=%cd", "--date=short" }) catch "unknown";
+    const date_result = try git_mod.runRaw(io, alloc, &.{ "log", "-1", "--format=%cd", "--date=short" });
+    const date = if (date_result.exit_code == 0 and date_result.stdout.len > 0) date_result.stdout else "unknown";
 
     switch (release_base) {
         .first_release => print(io, alloc, "\n首次发布: {s}\n\n", .{current_tag}),
@@ -68,10 +88,14 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cli: CliConfig) !void {
 
     // Get git log for changelog
     const log: []const u8 = switch (release_base) {
-        .first_release => git_mod.run(io, alloc, &.{ "log", "--format=%H %s", "--no-merges" }) catch "",
+        .first_release => blk: {
+            const result = try git_mod.runRaw(io, alloc, &.{ "log", "--format=%H %s", "--no-merges" });
+            break :blk if (result.exit_code == 0) result.stdout else "";
+        },
         .from_tag => |tag| blk: {
             const range = try std.fmt.allocPrint(alloc, "{s}..HEAD", .{tag});
-            break :blk git_mod.run(io, alloc, &.{ "log", "--format=%H %s", range, "--no-merges" }) catch "";
+            const result = try git_mod.runRaw(io, alloc, &.{ "log", "--format=%H %s", range, "--no-merges" });
+            break :blk if (result.exit_code == 0) result.stdout else "";
         },
     };
 
@@ -110,7 +134,7 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cli: CliConfig) !void {
     defer add_args.deinit(alloc);
     try add_args.append(alloc, "add");
     try add_args.appendSlice(alloc, add_paths.items);
-    _ = try git_mod.run(io, alloc, add_args.items);
+    _ = try requireGitSuccess(io, alloc, add_args.items);
 
     // Commit, tag, push
     const commit_message = try template_mod.renderTemplate(alloc, cfg.release_commit_message_format, .{
@@ -118,10 +142,10 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cli: CliConfig) !void {
         .previousTag = latest_tag,
         .version = version,
     });
-    _ = try git_mod.run(io, alloc, &.{ "commit", "-m", commit_message });
-    _ = try git_mod.run(io, alloc, &.{ "tag", current_tag });
-    _ = try git_mod.run(io, alloc, &.{ "push", "origin", "HEAD" });
-    _ = try git_mod.run(io, alloc, &.{ "push", "origin", current_tag });
+    _ = try requireGitSuccess(io, alloc, &.{ "commit", "-m", commit_message });
+    _ = try requireGitSuccess(io, alloc, &.{ "tag", current_tag });
+    _ = try requireGitSuccess(io, alloc, &.{ "push", "origin", "HEAD" });
+    _ = try requireGitSuccess(io, alloc, &.{ "push", "origin", current_tag });
 
     print(io, alloc, "\n✓ {s} 已发布！\n", .{current_tag});
     if (repo_url.len > 0) {

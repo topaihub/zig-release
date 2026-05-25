@@ -1,6 +1,11 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
+    const zig_release_module = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = b.graph.host,
+    });
+
     const release_exe = b.addExecutable(.{
         .name = "zig-release",
         .root_module = b.createModule(.{
@@ -22,14 +27,23 @@ pub fn build(b: *std.Build) void {
     const release_step = b.step("release", "Tag and push a new release (-- patch|minor|major)");
     release_step.dependOn(&self_release.step);
 
-    const tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/root.zig"),
-            .target = b.graph.host,
-        }),
-    });
     const test_step = b.step("test", "Run unit tests");
-    test_step.dependOn(&b.addRunArtifact(tests).step);
+    const test_files = [_][]const u8{
+        "tests/cli_test.zig",
+        "tests/git_test.zig",
+        "tests/version_test.zig",
+        "tests/app_test.zig",
+    };
+    inline for (test_files) |test_file| {
+        const tests = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(test_file),
+                .target = b.graph.host,
+            }),
+        });
+        tests.root_module.addImport("zig-release", zig_release_module);
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+    }
 }
 
 /// Add a `zig build release -- patch|minor|major` step to the consuming project.
