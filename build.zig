@@ -17,13 +17,15 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(release_exe);
 
     const run = b.addRunArtifact(release_exe);
-    if (b.args) |a| run.addArgs(a);
+    // Zig 0.17.1: `Build.args` 已移除；透传参数改用 addPassthruArgs()，
+    // 对应 `zig build run -- <args>`。
+    run.addPassthruArgs();
     const run_step = b.step("run", "Run release tool");
     run_step.dependOn(&run.step);
 
     const self_release = b.addRunArtifact(release_exe);
     self_release.setCwd(b.path("."));
-    if (b.args) |a| self_release.addArgs(a);
+    self_release.addPassthruArgs();
     const release_step = b.step("release", "Tag and push a new release (-- patch|minor|major)");
     release_step.dependOn(&self_release.step);
 
