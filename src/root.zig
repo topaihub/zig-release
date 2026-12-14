@@ -16,4 +16,6 @@ test {
     _ = @import("core/protocol.zig");
     _ = @import("core/changelog.zig");
     _ = @import("adapters/files.zig");
+    _ = @import("adapters/checks.zig");
+    _ = @import("diagnostics.zig");
 }

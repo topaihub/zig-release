@@ -24,6 +24,7 @@ fn printErr(io: std.Io, alloc: std.mem.Allocator, comptime fmt: []const u8, args
 fn requireGitSuccess(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) !git_mod.GitResult {
     const result = try git_mod.runRaw(io, alloc, argv);
     if (result.exit_code == 0) return result;
+    @import("../diagnostics.zig").child("git", result.exit_code, null, result.stderr);
 
     printErr(io, alloc, "git command failed (exit {d})\nstdout:\n{s}\nstderr:\n{s}\n", .{
         result.exit_code,

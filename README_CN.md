@@ -12,6 +12,8 @@ zig-release plan
 
 第一次接入，在有 `build.zig.zon` 的 Git 项目根运行 **`zig-release init`**，确认版本、历史标签和生成的 `zig-release.json`。直接执行 `zig-release` 仅显示帮助。构建使用 Zig 0.17.1，运行需要 Git。下面的中文演练使用 PowerShell 7.3+。
 
+命令失败时，终端显示本机日志路径。执行 `zig-release logs --last` 查看最近一次失败，`zig-release logs --open` 打开文件夹。[日志管理与隐私](docs/05-三工具联合发布指南.md#本机异常日志)
+
 ## 集成指南
 
 - **独立 CLI**：[01 安装与临时仓库](docs/01-快速开始.md) → [03 配置与版本](docs/03-配置与版本管理.md) → [04 提交协议](docs/04-提交协议规范.md)。

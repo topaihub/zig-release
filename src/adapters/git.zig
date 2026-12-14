@@ -17,6 +17,7 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, argv: []const []const u8) ![]co
     const result = try runRaw(io, alloc, argv);
     defer alloc.free(result.stderr);
     if (result.exit_code != 0) {
+        @import("../diagnostics.zig").child("git", result.exit_code, null, result.stderr);
         alloc.free(result.stdout);
         return GitError.GitFailed;
     }

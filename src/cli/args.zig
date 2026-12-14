@@ -10,6 +10,7 @@ pub const usage =
     "       zig-release patch|minor|major|VERSION [--push]  (interactive)\n" ++
     "       zig-release plan [--bump BUMP] [--output PATH]\n" ++
     "       zig-release finalize [--plan PATH] --yes [--push]\n" ++
+    "       zig-release logs [--last | --open | --clean]\n" ++
     "       -h, --help   -V, --version   --verbose   --config PATH   --repo URL\n" ++
     "       plan only previews; finalize rechecks Wiki and installed artifacts before tagging.\n";
 

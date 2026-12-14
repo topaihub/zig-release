@@ -2,6 +2,8 @@
 
 # zig-release
 
+Failed commands print a local log path on stderr. Run `zig-release logs` to list logs, `logs --last` to read the latest, `logs --open` to open their folder, or `logs --clean` to clear this tool's logs across projects. Logs include the working directory; review before sharing.
+
 Cross-platform release tool for Zig projects. Generates a changelog, bumps the version and creates a local Git tag. Pushing requires `--push`.
 
 Run **`zig-release plan`** in your project root to preview the next patch release. This writes `.zig-release/plan.json` without committing or tagging.

@@ -4,6 +4,7 @@ import os
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -479,5 +480,12 @@ def main(base):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='zig-release-flow-') as directory:
+        if os.name == 'nt':
+            # Keep the installed compiler cache while redirecting only CLI logs.
+            os.environ.setdefault('ZIG_GLOBAL_CACHE_DIR', str(Path(os.environ['LOCALAPPDATA']) / 'zig'))
+        elif sys.platform == 'darwin':
+            os.environ.setdefault('ZIG_GLOBAL_CACHE_DIR', str(Path.home() / '.cache/zig'))
+            os.environ['HOME'] = directory
+        os.environ.update(LOCALAPPDATA=directory, XDG_STATE_HOME=directory)
         main(Path(directory))
     print('Release flow passed: commits, per-commit docs, artifact receipts, stale builds, nested Zig, versions, large changelog, no push.')

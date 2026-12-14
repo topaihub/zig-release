@@ -24,7 +24,10 @@ pub fn run(io: Io, a: std.mem.Allocator, path: Text, dry: bool) !void {
     const tag = switch (head.exit_code) {
         0 => try plans.latestTag(io, a, cfg.tag_prefix, head.stdout),
         1 => "",
-        else => return error.GitFailed,
+        else => {
+            @import("../diagnostics.zig").child("git", head.exit_code, null, head.stderr);
+            return error.GitFailed;
+        },
     };
     const branch = try git.run(io, a, &.{ "branch", "--show-current" });
     const project = std.fs.path.basename(try git.run(io, a, &.{ "rev-parse", "--show-toplevel" }));
