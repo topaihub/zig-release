@@ -18,6 +18,8 @@ pub const ReleaseConfig = struct {
     types: []const ChangelogType,
     header: []const u8,
     tag_prefix: []const u8,
+    initial_base: ?[]const u8 = null,
+    reviewed_only: bool = false,
     changelog_file: []const u8,
     commit_url_format: []const u8,
     compare_url_format: []const u8,
@@ -146,6 +148,15 @@ pub fn mergeReleaseConfigObject(alloc: std.mem.Allocator, cfg: *ReleaseConfig, r
     }
     if (root.get("tagPrefix")) |value| {
         cfg.tag_prefix = try dupString(alloc, try parseJsonString(value));
+    }
+    if (root.get("initialBase")) |value| {
+        const base = try parseJsonString(value);
+        if (base.len != 40 and base.len != 64) return Errors.InvalidConfig;
+        for (base) |c| if (!std.ascii.isDigit(c) and (c < 'a' or c > 'f')) return Errors.InvalidConfig;
+        cfg.initial_base = try dupString(alloc, base);
+    }
+    if (root.get("reviewedOnly")) |value| {
+        cfg.reviewed_only = try parseJsonBool(value);
     }
     if (root.get("changelogFile")) |value| {
         cfg.changelog_file = try dupString(alloc, try parseJsonString(value));

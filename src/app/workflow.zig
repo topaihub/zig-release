@@ -50,6 +50,7 @@ pub const CliConfig = struct {
 pub fn run(io: std.Io, a: std.mem.Allocator, cli: CliConfig) !void {
     try requireRoot(io, a);
     const cfg = try files.loadReleaseConfig(io, a, cli.config_path);
+    if (cfg.reviewed_only and cli.command == .legacy) return error.ReviewedOnly;
     const repo_url = if (cli.repo_url.len != 0) cli.repo_url else git.detectRepoUrl(io, a);
     const current = try plans.head(io, a);
     if (cli.command == .legacy) return app.run(io, a, cfg, repo_url, current, cli.bump, cli.push);
@@ -78,6 +79,7 @@ pub fn run(io: std.Io, a: std.mem.Allocator, cli: CliConfig) !void {
     if (!cli.yes) return error.ConfirmationRequired;
     try requireClean(io, a, path);
     try gate(io, a, &.{ "zig-wiki", "check" });
+    if (cfg.reviewed_only) try gate(io, a, &.{ "zig-wiki", "report", "--release-plan", path });
     try gate(io, a, &.{ "zig-publish", "verify", "--release-plan", path });
     if (!eq(u8, bytes, try files.readPlan(io, a, path, plans.size_limit))) return error.PlanChanged;
     try requireClean(io, a, path);

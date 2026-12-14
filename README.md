@@ -64,7 +64,7 @@ zig-release finalize --plan .zig-release/plan.json --yes
 
 `plan` writes a new file and refuses to overwrite an existing plan. Keep
 `.zig-release/` out of version control. It records full commit IDs, the changed
-paths and each commit's trailers. The base is `null` on a first release. The
+paths and each commit's trailers. The first `base_ref` defaults to `null`. The
 report and changelog preview cover the pinned code scope. Later commits may
 change only `docs/` and `wiki/`.
 
@@ -85,7 +85,7 @@ configured section appear under **Other changes**.
 `zig-publish verify` only checks structure; it does not replace a matching
 build receipt. Finalization never rebuilds artifacts. After `--yes`, the
 release commit and tag are local unless you also pass `--push`. The legacy
-positional workflow still requires its interactive confirmation.
+positional workflow requires interactive confirmation unless disabled by `reviewedOnly`.
 
 Run `python tests/release_flow.py` with all three built CLIs on `PATH` to
 verify the handoff in disposable Git repositories.
@@ -129,6 +129,8 @@ Example:
 - `types`: changelog grouping based on conventional commit type
 - `header`: text written at the top of a new changelog file
 - `tagPrefix`: release tag prefix, default `v`
+- `initialBase`: optional full lowercase commit SHA (40 or 64 hex digits) for the first **reviewed** release; see below
+- `reviewedOnly`: boolean, default `false`. When `true`, rejects interactive releases (including no arguments and explicit versions) and also requires `zig-wiki report --release-plan <path>` to exit successfully before `finalize` writes anything. Still review the report yourself.
 - `changelogFile`: dedicated changelog file path, default `CHANGELOG.md`
 - `commitUrlFormat`: commit link template
 - `compareUrlFormat`: release heading compare link template
@@ -168,7 +170,7 @@ Example:
 When no prior git tag exists, `zig-release` automatically detects this as a first release:
 
 - Version starts from `0.0.0` and bumps according to the specified strategy (e.g., `patch` → `0.0.1`)
-- The changelog considers all non-merge commits up to `HEAD`, subject to note and section rules
+- By default the changelog considers all non-merge commits up to `HEAD`, subject to note and section rules
 - No synthesized fake tags — the first-release path is explicit
 
 Both flows require an increasing `MAJOR.MINOR.PATCH` of three unsigned 32-bit
@@ -176,6 +178,20 @@ integers without leading zeros. Do not pass a tag prefix in an explicit version.
 The interactive command requires the nearest tag to match `tagPrefix` and the
 version format. Git errors, shallow clones and malformed tags do not count as a
 first release. Plans select reachable tags matching `<tagPrefix>[0-9]*`.
+
+For pre-protocol history, fetch the full history and tags, audit the last legacy
+commit and set `initialBase` to its exact commit ID. Without a matching reachable
+tag, `plan` and `finalize` warn and use `initialBase..code_head`: the boundary
+and its ancestors are **excluded** from review and the changelog. The ID must
+resolve to that exact commit and be an ancestor of `code_head`. Commit the
+configuration and all subsequent changes using the full protocol. A real
+matching tag always takes precedence. The boundary is not a tag or a version:
+`previousTag` stays empty and bumps still start at `0.0.0`, not the ZON version.
+Use e.g. `plan --bump 2.4.0` if appropriate for an existing product.
+
+Pin the CLI and build dependency and use the same trusted configuration in CI
+and locally. **Older binaries ignore both keys.** Missing or alternate config
+can also bypass this local policy; it is not repository access control.
 
 ## Git Diagnostics
 

@@ -51,7 +51,7 @@ fn readLine(io: std.Io) ?u8 {
 /// Preview an interactive legacy release without requiring complete trailers.
 pub fn run(io: std.Io, alloc: std.mem.Allocator, cfg: ReleaseConfig, repo_url: []const u8, head: []const u8, bump: []const u8, push: bool) !void {
     const latest_tag = try detectReleaseBase(io, alloc, head);
-    const proposal = try plans.fromTag(io, alloc, cfg, repo_url, head, bump, latest_tag);
+    const proposal = try plans.fromTag(io, alloc, cfg, repo_url, head, bump, latest_tag, null);
     const version = proposal.plan.proposed_version;
     const current_tag = proposal.plan.proposed_tag;
     const changelog = proposal.plan.changelog_preview;

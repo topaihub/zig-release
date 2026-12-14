@@ -49,19 +49,36 @@ pub fn latestTag(io: std.Io, a: Allocator, prefix: Text, commit: Text) !Text {
 
 pub fn generate(io: std.Io, a: Allocator, cfg: config.ReleaseConfig, repo_url: Text, code_head: Text, bump: Text) !Proposal {
     const previous_tag = try latestTag(io, a, cfg.tag_prefix, code_head);
-    return fromTag(io, a, cfg, repo_url, code_head, bump, previous_tag);
+    return fromTag(io, a, cfg, repo_url, code_head, bump, previous_tag, cfg.initial_base);
 }
 
-pub fn fromTag(io: std.Io, a: Allocator, cfg: config.ReleaseConfig, repo_url: Text, code_head: Text, bump: Text, previous_tag: Text) !Proposal {
+fn initialBase(io: std.Io, a: Allocator, base: Text, code_head: Text) !Text {
+    // Peeling alone would also accept an annotated tag's object ID or an abbreviated SHA-256.
+    const ref = try std.fmt.allocPrint(a, "{s}^{{commit}}", .{base});
+    const resolved = git.run(io, a, &.{ "rev-parse", "--verify", "--end-of-options", ref }) catch |err| switch (err) {
+        error.GitFailed => return error.InvalidInitialBase,
+        else => return err,
+    };
+    if (!eq(u8, resolved, base)) return error.InvalidInitialBase;
+    _ = git.run(io, a, &.{ "merge-base", "--is-ancestor", base, code_head }) catch |err| switch (err) {
+        error.GitFailed => return error.InvalidInitialBase,
+        else => return err,
+    };
+    const warning = "Warning: initialBase {s} excludes this commit and its ancestors from release review and the changelog.\n";
+    try std.Io.File.stderr().writeStreamingAll(io, try std.fmt.allocPrint(a, warning, .{base}));
+    return base;
+}
+
+pub fn fromTag(io: std.Io, a: Allocator, cfg: config.ReleaseConfig, repo_url: Text, code_head: Text, bump: Text, previous_tag: Text, initial_base: ?Text) !Proposal {
     const current = if (previous_tag.len == 0) [3]u32{ 0, 0, 0 } else try version.parseVersion(previous_tag, cfg.tag_prefix);
     const next = try version.bumpVersion(current, bump);
     const root = try git.run(io, a, &.{ "rev-parse", "--show-toplevel" });
-    const base_ref = if (previous_tag.len == 0) null else blk: {
+    const base_ref: ?Text = if (previous_tag.len != 0) blk: {
         const ref = try std.fmt.allocPrint(a, "refs/tags/{s}^{{commit}}", .{previous_tag});
         const base = try git.run(io, a, &.{ "rev-parse", "--verify", "--end-of-options", ref });
         if (!fullHash(base)) return error.InvalidCommit;
         break :blk base;
-    };
+    } else if (initial_base) |base| try initialBase(io, a, base, code_head) else null;
     const range = if (base_ref) |base| try std.fmt.allocPrint(a, "{s}..{s}", .{ base, code_head }) else code_head;
     const diff = if (base_ref != null)
         try git.run(io, a, &.{ "diff", "--name-only", "-z", "--no-relative", "--no-renames", "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", range, "--" })

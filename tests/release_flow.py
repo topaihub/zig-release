@@ -97,7 +97,83 @@ def release_state(root):
             (root / 'CHANGELOG.md').read_bytes() if (root / 'CHANGELOG.md').exists() else None)
 
 
+def adoption(root):
+    first = fixture(root, {})
+    original = plan(root)
+    assert original['base_ref'] is None and not original['commits'][0]['complete']
+    run(root, 'git', 'commit', '--allow-empty', '-m', 'fix(release): old adjustment')
+    base = run(root, 'git', 'rev-parse', 'HEAD').strip()
+    config = 'zig-release.json'
+    put(root, config, json.dumps({'initialBase': base}))
+    run(root, 'zig-release', 'patch', stdin='n\n', contains='install the fixture')
+
+    # A non-release tag must not suppress adoption, nor may its own SHA stand for a commit.
+    run(root, 'git', 'tag', '-a', 'archive', '-m', 'old snapshot')
+    marker = run(root, 'git', 'rev-parse', 'archive').strip()
+    tree = run(root, 'git', 'rev-parse', 'HEAD^{tree}').strip()
+    unrelated = run(root, 'git', 'commit-tree', tree, '-m', 'other history').strip()
+    path = '.zig-release/adoption.json'
+    for bad in (None, 1, '', 'HEAD', base[:12], base.upper(), 'g' * len(base)):
+        put(root, config, json.dumps({'initialBase': bad}))
+        run(root, 'zig-release', 'plan', '--output', path, rc=1, contains='InvalidConfig')
+        assert not (root / path).exists()
+    for bad in ('0' * 40, '0' * 64, marker, tree, unrelated):
+        put(root, config, json.dumps({'initialBase': bad}))
+        run(root, 'zig-release', 'plan', '--output', path, rc=1, contains='InvalidInitialBase')
+        assert not (root / path).exists()
+    put(root, config, json.dumps({'reviewedOnly': 'true'}))
+    run(root, 'zig-release', 'plan', '--output', path, rc=1, contains='InvalidConfig')
+
+    put(root, config, json.dumps({'initialBase': base, 'reviewedOnly': True}))
+    put(root, 'wiki/active/release.md', PAGE.replace('contract_refs: []', 'contract_refs: [zig-release.json]'))
+    put(root, 'build.zig', (root / 'build.zig').read_text() + '// reviewed change\n')
+    code = commit(root, 'feat(release): start reviewed releases')
+    before = release_state(root)
+    for args in ([], ['patch'], ['2.4.0']):
+        run(root, 'zig-release', *args, stdin='y\n', rc=1, contains='ReviewedOnly')
+    for bad in ('0.0.0', 'v2.4.0', '02.4.0'):
+        run(root, 'zig-release', 'plan', '--output', path, '--bump', bad, rc=1)
+    run(root, 'zig-release', 'plan', '--output', path, '--bump', '2.4.0',
+        contains=f'Warning: initialBase {base} excludes')
+    proposal = json.loads((root / path).read_bytes())
+    assert proposal.keys() == original.keys() and proposal['schema'] == original['schema']
+    assert proposal['base_ref'] == base and proposal['code_head'] == code
+    assert proposal['proposed_tag'] == 'v2.4.0'
+    assert proposal['changed_paths'] == ['build.zig', 'wiki/active/release.md', config]
+    assert [entry['hash'] for entry in proposal['commits']] == [code]
+    assert 'old adjustment' not in proposal['changelog_preview']
+    assert 'start reviewed releases' in proposal['changelog_preview']
+    assert not report(root, path)['blocking']
+
+    # Recompute from the selected config, not the saved base_ref. An earlier boundary
+    # also exposes the incomplete adjustment, which cannot be waived by a later commit.
+    older = '.zig-release/older.json'
+    put(root, older, json.dumps({'initialBase': first, 'reviewedOnly': True}))
+    run(root, 'zig-release', 'finalize', '--config', older, '--plan', path, '--yes',
+        rc=1, contains='PlanChanged')
+    wider = '.zig-release/wider.json'
+    run(root, 'zig-release', 'plan', '--config', older, '--output', wider)
+    run(root, 'zig-release', 'finalize', '--config', older, '--plan', wider, '--yes',
+        rc=1, contains='IncompleteCommit')
+    finalize(root, path, rc=1, contains='ReleaseCheckFailed')  # no receipt yet
+    assert release_state(root) == before
+    run(root, 'zig-publish', 'build', '--release-plan', path, '--mode', 'none')
+    finalize(root, path, contains=f'Warning: initialBase {base} excludes')
+    assert set(run(root, 'git', 'tag', '--list').splitlines()) == {'archive', 'v2.4.0'}
+    tag = run(root, 'git', 'rev-parse', 'v2.4.0').strip()
+    put(root, 'source.txt', 'new unreviewed change\n')
+    run(root, 'git', 'commit', '-am', 'fix(release): missing trailers')
+    before = release_state(root)
+    next_path = '.zig-release/next.json'
+    second = plan(root, next_path)
+    assert second['base_ref'] == tag and second['proposed_tag'] == 'v2.4.1'
+    assert second['changed_paths'] == ['source.txt'] and not second['commits'][0]['complete']
+    finalize(root, next_path, rc=1, contains='IncompleteCommit')
+    assert release_state(root) == before
+
+
 def main(base):
+    adoption(base / 'adoption')
     for missing in ('Affected', 'Verification', 'Docs-Impact'):
         root = base / missing
         fixture(root, {key: value for key, value in TRAILERS.items() if key != missing})
