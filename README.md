@@ -4,6 +4,8 @@
 
 Cross-platform release tool for Zig projects. Generates a changelog, bumps the version and creates a local Git tag. Pushing requires `--push`.
 
+Run **`zig-release plan`** in your project root to preview the next patch release. This writes `.zig-release/plan.json` without committing or tagging.
+
 Build with Zig 0.17.1; Git is required at runtime. Run `zig build` here and add `zig-out/bin` to `PATH` for standalone CLI use.
 
 [CLI walkthrough](docs/01-快速开始.md) · [Local build dependency](docs/02-已有项目接入指南.md) · [Reviewed release example](docs/05-三工具联合发布指南.md) (guides in Chinese). Use a fresh temporary Git repository for the [sample](examples/minimal-release/), not this repository. For the build dependency below, place the entry inside `.dependencies` and supply a pinned commit and its Zig package hash.
@@ -130,7 +132,7 @@ Example:
 - `header`: text written at the top of a new changelog file
 - `tagPrefix`: release tag prefix, default `v`
 - `initialBase`: optional full lowercase commit SHA (40 or 64 hex digits) for the first **reviewed** release; see below
-- `reviewedOnly`: boolean, default `false`. When `true`, rejects interactive releases (including no arguments and explicit versions) and also requires `zig-wiki report --release-plan <path>` to exit successfully before `finalize` writes anything. Still review the report yourself.
+- `reviewedOnly`: boolean, default `false`. When `true`, rejects interactive releases (including explicit versions) and also requires `zig-wiki report --release-plan <path>` to exit successfully before `finalize` writes anything. Still review the report yourself. No arguments show help.
 - `changelogFile`: dedicated changelog file path, default `CHANGELOG.md`
 - `commitUrlFormat`: commit link template
 - `compareUrlFormat`: release heading compare link template
@@ -166,6 +168,8 @@ Example:
 | `chore` | 🔧 Other |
 
 ## First Release
+
+A first release cannot lower the package version in `build.zig.zon`. Choose an explicit initial version if needed. Interactive releases recheck the worktree, HEAD and base tag after confirmation.
 
 When no prior git tag exists, `zig-release` automatically detects this as a first release:
 
@@ -224,4 +228,4 @@ src/
 
 ## License
 
-MIT
+[MIT](LICENSE)

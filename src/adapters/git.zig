@@ -54,6 +54,18 @@ fn trimOutput(alloc: std.mem.Allocator, bytes: []u8) []u8 {
     return trimmed;
 }
 
+/// Only a reviewed release can exempt its exact untracked plan path.
+pub fn requireClean(io: std.Io, a: std.mem.Allocator, plan: ?[]const u8) !void {
+    const status = try run(io, a, &.{ "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none" });
+    var entries = std.mem.tokenizeScalar(u8, status, 0);
+    while (entries.next()) |entry| {
+        if (plan) |path| {
+            if (std.mem.startsWith(u8, entry, "?? ") and std.mem.eql(u8, entry[3..], path)) continue;
+        }
+        return error.DirtyWorkTree;
+    }
+}
+
 /// Detect the repository URL from `git remote get-url origin`.
 /// Returns empty string if detection fails.
 pub fn detectRepoUrl(io: std.Io, alloc: std.mem.Allocator) []const u8 {

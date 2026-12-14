@@ -2,9 +2,15 @@
 
 # zig-release
 
-Zig 项目的跨平台发布工具。生成 CHANGELOG、更新版本号并创建本地 tag。推送需显式指定 `--push`。
+**终端命令｜在已接入的业务 Git 仓库根目录预览下一个补丁版本：**
 
-构建使用 Zig 0.17.1，运行需要 Git。下面的中文演练使用 PowerShell 7.3+。
+```powershell
+zig-release plan
+```
+
+生成 `.zig-release/plan.json`，不改版本、不提交、不打标签、不推送。已有计划不会覆盖。需要确认发版时按[审核发布](docs/05-三工具联合发布指南.md)核对候选包，不要把确认命令当成预览命令。
+
+第一次接入，在有 `build.zig.zon` 的 Git 项目根运行 **`zig-release init`**，确认版本、历史标签和生成的 `zig-release.json`。直接执行 `zig-release` 仅显示帮助。构建使用 Zig 0.17.1，运行需要 Git。下面的中文演练使用 PowerShell 7.3+。
 
 ## 集成指南
 
@@ -18,6 +24,8 @@ Zig 项目的跨平台发布工具。生成 CHANGELOG、更新版本号并创建
 
 在业务项目的 `build.zig.zon` 的 `.dependencies` 内添加以下条目。替换为审核过的完整提交和对应的 Zig 包哈希；无需网络的可运行版本见[本地依赖示例](examples/build-step/build.zig.zon)。
 
+**ZON 配置片段｜写入业务项目 `build.zig.zon` 的 `.dependencies` 内，先替换 URL 和哈希占位符**
+
 ```zig
 .@"zig-release" = .{
     .url = "https://github.com/topaihub/zig-release/archive/{COMMIT_HASH}.tar.gz",
@@ -27,7 +35,7 @@ Zig 项目的跨平台发布工具。生成 CHANGELOG、更新版本号并创建
 
 ### 2. 添加 release 命令
 
-`build.zig`:
+**Zig 源码片段｜写入业务项目 `build.zig` 的 `pub fn build(b: *std.Build) void` 函数体内**
 
 ```zig
 const release_dep = b.dependency("zig-release", .{});
@@ -35,7 +43,7 @@ const zig_release = @import("zig-release");
 zig_release.addReleaseStep(b, release_dep, .{});
 ```
 
-如果需要指定仓库 URL 或自定义配置路径：
+**Zig 源码片段｜业务项目 `build.zig`｜如需自定义配置，只替换上一段最后一行，不要注册两次**
 
 ```zig
 zig_release.addReleaseStep(b, release_dep, .{
@@ -44,9 +52,11 @@ zig_release.addReleaseStep(b, release_dep, .{
 });
 ```
 
-### 3. 发布
+### 3. 传统交互发布
 
-```bash
+**PowerShell 7 终端｜业务 Git 仓库根｜以下四行只选一行，确认后将创建本地提交和标签**
+
+```powershell
 zig build release -- patch    # v1.0.0 -> v1.0.1
 zig build release -- minor    # v1.0.0 -> v1.1.0
 zig build release -- major    # v1.0.0 -> v2.0.0
@@ -55,14 +65,25 @@ zig build release -- 2.5.0    # 直接指定版本号
 
 ### 计划与审核
 
-在项目根目录运行以下命令，并确保三个 CLI 均在 `PATH` 上。
+此路线直接调用三个 CLI，不需要上面的构建依赖。先按[三工具演练](docs/05-三工具联合发布指南.md)配置项目和 PATH。生成计划后先停下审核；后面的命令逐条执行，失败即停止。
 
-```sh
+**PowerShell 7 终端｜业务 Git 仓库根｜生成计划并检查影响，不创建版本**
+
+```powershell
 zig-release plan --bump patch
 zig-wiki report --release-plan .zig-release/plan.json
-# 审核并提交文档变更后，按同一计划构建并校验发布产物。
+```
+
+**PowerShell 7 终端｜同一业务项目根｜审核并提交必要的文档修订后，构建和验证候选包**
+
+```powershell
 zig-publish build --release-plan .zig-release/plan.json
 zig-publish verify --release-plan .zig-release/plan.json
+```
+
+**PowerShell 7 终端｜同一业务项目根｜仅在批准发版后执行，会写版本、生成提交和本地标签**
+
+```powershell
 zig-release finalize --plan .zig-release/plan.json --yes
 ```
 
@@ -80,7 +101,7 @@ zig-release finalize --plan .zig-release/plan.json --yes
 
 如果项目根目录存在 `zig-release.json`，`zig-release` 会读取它，并与内置默认值合并。
 
-示例：
+**JSON 文件示例｜业务项目根 `zig-release.json`｜替换仓库地址；没有额外版本文件时删除 `versionFiles`**
 
 ```json
 {
@@ -116,7 +137,7 @@ zig-release finalize --plan .zig-release/plan.json --yes
 - `header`：新建 changelog 文件时写入顶部的文本
 - `tagPrefix`：tag 前缀，默认 `v`
 - `initialBase`：可选的完整小写提交 SHA 字符串（40 或 64 位十六进制），只用于首次审核发布，见下文。
-- `reviewedOnly`：布尔值，默认 `false`。为 `true` 时禁止传统交互入口（包括无参数和直接指定版本），`finalize` 写入前还要求 `zig-wiki report --release-plan <path>` 成功退出。仍须人工审核报告。
+- `reviewedOnly`：布尔值，默认 `false`。为 `true` 时禁止传统交互发布（包括直接指定版本），`finalize` 写入前还要求 `zig-wiki report --release-plan <path>` 成功退出。仍须人工审核报告。无参数只显示帮助。
 - `changelogFile`：专用 changelog 文件路径，默认 `CHANGELOG.md`
 - `commitUrlFormat`：commit 链接模板
 - `compareUrlFormat`：版本标题 compare 链接模板
@@ -153,6 +174,8 @@ zig-release finalize --plan .zig-release/plan.json --yes
 
 ## 首次发布
 
+无标签时，建议版本不得低于 `build.zig.zon`。如项目已有版本 `0.8.0`，可用 `zig-release plan --bump 0.8.0` 预览。交互发布确认后会检查工作区、HEAD 和基线标签，发现未提交修改或基线改变则停止。审核式 EXE 发布需要[版本注入与核验](docs/05-三工具联合发布指南.md)。
+
 当仓库没有任何 git tag 时，`zig-release` 自动识别为首次发布：
 
 - 版本从 `0.0.0` 开始，按指定策略递增（如 `patch` → `0.0.1`）
@@ -160,6 +183,8 @@ zig-release finalize --plan .zig-release/plan.json --yes
 - 不会合成假 tag — 首次发布路径是显式处理的
 
 两种流程都只接受严格递增的 `MAJOR.MINOR.PATCH`，每段为无前导零的 32 位无符号整数。直接指定版本时不加 tag 前缀。交互模式要求最近的 tag 符合 `tagPrefix` 和版本格式，Git 错误、浅克隆或非法 tag 不会被视为首次发布。计划模式选择匹配 `<tagPrefix>[0-9]*` 的可达 tag。
+
+项目依赖模式使用 `addReleaseStep` 的 `wiki` 和 `publish` 参数传递两个宿主工具，不需要全局安装。接入示例见[依赖配置](docs/02-已有项目接入指南.md)。
 
 [已有项目接入](docs/02-已有项目接入指南.md)时先取齐历史和标签，人工核对最后一个旧提交，再把完整提交 ID 写入 `initialBase`。没有匹配的可达标签时，`plan` 和 `finalize` 会警告并采用 `initialBase..code_head`，**排除基线及其祖先**。该 ID 必须精确指向 `code_head` 的祖先提交。配置提交及后续提交均须遵守协议。真实匹配标签优先；基线不生成标签、不提供版本，`previousTag` 仍为空，版本仍从 `0.0.0` 而非 ZON 递增。已有产品可按实际情况使用 `plan --bump 2.4.0`。
 
@@ -170,6 +195,8 @@ zig-release finalize --plan .zig-release/plan.json --yes
 当 git 命令失败时，`zig-release` 会捕获子进程的 stdout 和 stderr，并暴露退出码。这让诊断 remote 缺失、认证失败、工作区脏等问题更容易。
 
 ## 架构
+
+**目录示意｜工具仓库 `zig-release/src/`，不是命令或配置**
 
 ```
 src/
@@ -196,4 +223,4 @@ src/
 
 ## License
 
-MIT
+[MIT](LICENSE)

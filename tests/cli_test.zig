@@ -8,6 +8,13 @@ test "cli defaults" {
     try std.testing.expectEqualStrings("zig-release.json", cfg.config_path);
 }
 
+test "init preview cannot be used for a release or push" {
+    const preview = try cli.parseArgsSlice(&.{ "zig-release", "init", "--dry-run" });
+    try std.testing.expect(preview.command == .init and preview.dry_run);
+    try std.testing.expectError(error.InvalidArguments, cli.parseArgsSlice(&.{ "zig-release", "init", "--push" }));
+    try std.testing.expectError(error.InvalidArguments, cli.parseArgsSlice(&.{ "zig-release", "patch", "--dry-run" }));
+}
+
 test "cli parses positional bump" {
     const cfg = try cli.parseArgsSlice(&.{ "zig-release", "minor" });
     try std.testing.expectEqualStrings("minor", cfg.bump);

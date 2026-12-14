@@ -2,7 +2,7 @@ const std = @import("std");
 const git = @import("zig-release").git;
 
 test "git runRaw returns stdout for success" {
-    const result = try git.runRaw(std.testing.io, std.testing.allocator, &.{ "--version" });
+    const result = try git.runRaw(std.testing.io, std.testing.allocator, &.{"--version"});
     defer std.testing.allocator.free(result.stdout);
     defer std.testing.allocator.free(result.stderr);
 
@@ -11,7 +11,7 @@ test "git runRaw returns stdout for success" {
 }
 
 test "git runRaw preserves stderr and exit code on failure" {
-    const result = try git.runRaw(std.testing.io, std.testing.allocator, &.{ "not-a-real-subcommand" });
+    const result = try git.runRaw(std.testing.io, std.testing.allocator, &.{"not-a-real-subcommand"});
     defer std.testing.allocator.free(result.stdout);
     defer std.testing.allocator.free(result.stderr);
 

@@ -1,6 +1,7 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
+    const optimize = b.standardOptimizeOption(.{});
     const zig_release_module = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = b.graph.host,
@@ -10,10 +11,14 @@ pub fn build(b: *std.Build) void {
         .name = "zig-release",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
+            .optimize = optimize,
             .target = b.graph.host,
         }),
     });
 
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", @import("build.zig.zon").version);
+    release_exe.root_module.addOptions("cli_options", options);
     b.installArtifact(release_exe);
 
     const run = b.addRunArtifact(release_exe);
@@ -59,12 +64,22 @@ pub fn addReleaseStep(
     options: struct {
         repo_url: ?[]const u8 = null,
         config_path: ?[]const u8 = null,
+        wiki: ?*std.Build.Dependency = null,
+        publish: ?*std.Build.Dependency = null,
     },
 ) void {
     const release_step = b.step("release", "Prepare a local release (-- patch|minor|major)");
     const release_exe = dep.artifact("zig-release");
     const run = b.addRunArtifact(release_exe);
     run.setCwd(b.path("."));
+    if (options.wiki) |wiki| {
+        run.addArg("--wiki-exe");
+        run.addArtifactArg2(wiki.artifact("zig-wiki"), .{ .make_absolute = true });
+    }
+    if (options.publish) |publish| {
+        run.addArg("--publish-exe");
+        run.addArtifactArg2(publish.artifact("zig-publish"), .{ .make_absolute = true });
+    }
     if (options.repo_url) |url| {
         run.addArg("--repo");
         run.addArg(url);

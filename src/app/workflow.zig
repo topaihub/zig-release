@@ -16,14 +16,7 @@ fn requireRoot(io: std.Io, a: std.mem.Allocator) !void {
     if (!eq(u8, shallow, "false")) return error.ShallowRepository;
 }
 
-fn requireClean(io: std.Io, a: std.mem.Allocator, path: Text) !void {
-    const status = try git.run(io, a, &.{ "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none" });
-    var entries = std.mem.tokenizeScalar(u8, status, 0);
-    while (entries.next()) |entry| {
-        if (std.mem.startsWith(u8, entry, "?? ") and eq(u8, entry[3..], path)) continue;
-        return error.DirtyWorkTree;
-    }
-}
+const requireClean = git.requireClean;
 
 fn requireCurrent(io: std.Io, a: std.mem.Allocator, code_head: Text, current: Text) !void {
     if (eq(u8, code_head, current)) return;
@@ -38,7 +31,11 @@ fn requireCurrent(io: std.Io, a: std.mem.Allocator, code_head: Text, current: Te
 }
 
 pub const CliConfig = struct {
-    command: enum { legacy, plan, finalize } = .legacy,
+    command: enum { help, init, legacy, plan, finalize } = .legacy,
+    dry_run: bool = false,
+    verbose: bool = false,
+    wiki_exe: ?Text = null,
+    publish_exe: ?Text = null,
     repo_url: Text = "",
     bump: Text = "patch",
     config_path: Text = "zig-release.json",
@@ -48,7 +45,9 @@ pub const CliConfig = struct {
 };
 
 pub fn run(io: std.Io, a: std.mem.Allocator, cli: CliConfig) !void {
+    if (cli.command == .help) return;
     try requireRoot(io, a);
+    if (cli.command == .init) return @import("initialize.zig").run(io, a, cli.config_path, cli.dry_run);
     const cfg = try files.loadReleaseConfig(io, a, cli.config_path);
     if (cfg.reviewed_only and cli.command == .legacy) return error.ReviewedOnly;
     const repo_url = if (cli.repo_url.len != 0) cli.repo_url else git.detectRepoUrl(io, a);
@@ -78,9 +77,10 @@ pub fn run(io: std.Io, a: std.mem.Allocator, cli: CliConfig) !void {
     for (expected.plan.commits) |commit| if (!commit.complete) return error.IncompleteCommit;
     if (!cli.yes) return error.ConfirmationRequired;
     try requireClean(io, a, path);
-    try gate(io, a, &.{ "zig-wiki", "check" });
-    if (cfg.reviewed_only) try gate(io, a, &.{ "zig-wiki", "report", "--release-plan", path });
-    try gate(io, a, &.{ "zig-publish", "verify", "--release-plan", path });
+    const wiki = cli.wiki_exe orelse "zig-wiki";
+    try gate(io, a, &.{ wiki, "check" });
+    if (cfg.reviewed_only) try gate(io, a, &.{ wiki, "report", "--release-plan", path });
+    try gate(io, a, &.{ cli.publish_exe orelse "zig-publish", "verify", "--release-plan", path });
     if (!eq(u8, bytes, try files.readPlan(io, a, path, plans.size_limit))) return error.PlanChanged;
     try requireClean(io, a, path);
     if (!eq(u8, current, try plans.head(io, a))) return error.StalePlan;

@@ -99,6 +99,13 @@ def release_state(root):
 
 def adoption(root):
     first = fixture(root, {})
+    before_init = release_state(root)
+    run(root, 'zig-release', 'init', '--dry-run')
+    assert not (root / 'zig-release.json').exists()
+    run(root, 'zig-release', 'init')
+    assert json.loads((root / 'zig-release.json').read_bytes())['reviewedOnly'] is False
+    assert release_state(root) == before_init
+    (root / 'zig-release.json').unlink()
     original = plan(root)
     assert original['base_ref'] is None and not original['commits'][0]['complete']
     run(root, 'git', 'commit', '--allow-empty', '-m', 'fix(release): old adjustment')
@@ -125,11 +132,16 @@ def adoption(root):
     run(root, 'zig-release', 'plan', '--output', path, rc=1, contains='InvalidConfig')
 
     put(root, config, json.dumps({'initialBase': base, 'reviewedOnly': True}))
+    saved_config = (root / config).read_bytes()
+    run(root, 'zig-release', 'init')
+    assert (root / config).read_bytes() == saved_config
     put(root, 'wiki/active/release.md', PAGE.replace('contract_refs: []', 'contract_refs: [zig-release.json]'))
     put(root, 'build.zig', (root / 'build.zig').read_text() + '// reviewed change\n')
     code = commit(root, 'feat(release): start reviewed releases')
     before = release_state(root)
-    for args in ([], ['patch'], ['2.4.0']):
+    run(root, 'zig-release', stdin='y\n', contains='usage:')
+    assert release_state(root) == before
+    for args in (['patch'], ['2.4.0']):
         run(root, 'zig-release', *args, stdin='y\n', rc=1, contains='ReviewedOnly')
     for bad in ('0.0.0', 'v2.4.0', '02.4.0'):
         run(root, 'zig-release', 'plan', '--output', path, '--bump', bad, rc=1)
@@ -172,7 +184,33 @@ def adoption(root):
     assert release_state(root) == before
 
 
+def protocol_matrix(base):
+    # The consumer must also reject invalid Git data when a saved plan claims completeness.
+    for name, changes, valid in [
+        ('api-reviewed', {'Change-Class': 'api', 'Docs-Impact': 'review'}, True),
+        ('api-unreviewed', {'Change-Class': 'api'}, False),
+        ('active-doc', {'Docs-Impact': 'update', 'Affected': 'wiki/active/'}, True),
+        ('wrong-path', {'Affected': 'absent.zig'}, False),
+        ('bad-class', {'Change-Class': 'unknown'}, False),
+        ('unknown-field', {'New-Field': 'unsupported'}, False),
+        ('no-note', {'Release-Note': 'no'}, True),
+        ('duplicate', {'Verification': 'zig build\nDocs-Impact: review'}, False),
+    ]:
+        root = base / name
+        fixture(root, TRAILERS | changes)
+        data = plan(root)
+        assert data['commits'][0]['complete'] is valid, name
+        data['commits'][0]['complete'] = True
+        put(root, PLAN, json.dumps(data))
+        review = report(root, rc=0 if valid else 1)
+        assert review['blocking'] is not valid, name
+        if valid:
+            assert any(i.get('rule') == 'verification_claim' and i['command'] == 'zig build'
+                       for i in review['unverified']), name
+
+
 def main(base):
+    protocol_matrix(base)
     adoption(base / 'adoption')
     for missing in ('Affected', 'Verification', 'Docs-Impact'):
         root = base / missing
@@ -185,6 +223,12 @@ def main(base):
 
     root = base / 'reviewed'
     code = fixture(root)
+    initial_impact = json.loads(run(root, 'zig-wiki', 'impact', '--format', 'json'))
+    assert initial_impact['diff'] == code and initial_impact['affected_pages']
+    put(root, 'unowned.zig', '// not yet committed\n')
+    pending = json.loads(run(root, 'zig-wiki', 'impact', '--working-tree', '--format', 'json', rc=1))
+    assert pending['missing_docs'][0]['path'] == 'unowned.zig'
+    (root / 'unowned.zig').unlink()
     bare = base / 'remote.git'
     run(base, 'git', 'init', '--bare', str(bare))
     run(root, 'git', 'remote', 'add', 'origin', str(bare))
@@ -196,6 +240,20 @@ def main(base):
     assert release_state(root) == before
     initial = report(root)
     assert initial['affected_pages'] and initial['unverified'] and not initial['blocking']
+    import hashlib
+    page = root / 'wiki/active/release.md'
+    proof = base / 'review.json'
+    proof.write_text(json.dumps({'scope': {'range': initial['diff']}, 'references': [{
+        'page': 'active/release.md', 'target': 'build.zig', 'decision': 'confirmed',
+        'page_sha256': hashlib.sha256(page.read_bytes()).hexdigest(),
+    }]}), encoding='utf-8')
+    def evidence():
+        return json.loads(run(root, 'zig-wiki', 'report', '--planned', '--evidence', str(proof),
+                              '--format', 'json'))['evidence']
+    assert evidence()['reviewed'] == 1
+    put(root, 'wiki/active/release.md', PAGE + '\nA new contract.\n')
+    assert evidence()['outdated'] == 1 and evidence()['reviewed'] == 0
+    put(root, 'wiki/active/release.md', PAGE)
     original = (root / PLAN).read_bytes()
     for field, value in [('changed_paths', ['source.txt']), ('code_head', '0' * len(code)),
                          ('proposed_tag', 'v0.0.9'), ('base_ref', code)]:
@@ -239,9 +297,19 @@ def main(base):
     run(root, 'zig-publish', 'build', '--mode', 'none')
     run(root, 'zig-publish', 'verify')
     finalize(root, rc=1, contains='ReleaseCheckFailed')  # valid files but no build receipt
-    run(root, 'zig-publish', 'build', '--release-plan', PLAN, '--mode', 'none')
+    assert json.loads(run(root, 'zig-wiki', 'report', '--planned', '--format', 'json')) == report(root)
+    run(root, 'zig-wiki', 'report', '--planned', '--release-plan', PLAN, rc=2)
+    run(root, 'zig-publish', 'build', '--planned', '--release-plan', PLAN, rc=2)
+    run(root, 'zig-publish', 'build', '--planned', '--mode', 'none')
+    run(root, 'zig-publish', 'verify', '--planned')
     receipt = json.loads((root / 'zig-out/zig-publish-receipt.json').read_bytes())
     assert receipt['source']['code_head'] == code
+    assert receipt['schema'] == 2
+    old_receipt = root / 'zig-out/zig-publish-receipt.json'
+    current_receipt = old_receipt.read_bytes()
+    old_receipt.write_bytes(current_receipt.replace(b'"schema":2', b'"schema":1', 1))
+    run(root, 'zig-publish', 'verify', '--planned', rc=8)
+    old_receipt.write_bytes(current_receipt)
     assert len(receipt['artifacts'][0]['sha256']) == 64
     run(root, 'zig-publish', 'verify', '--release-plan', PLAN)
     installed = root / 'dist/app.txt'
@@ -315,6 +383,23 @@ def main(base):
     put(bodyless, PLAN, json.dumps(invalid))
     assert report(bodyless, rc=1)['blocking']
 
+    stale = base / 'staging'
+    fixture(stale)
+    put(stale, 'build.zig', 'const std = @import("std");\npub fn build(b: *std.Build) void { b.installFile("source.txt", "new.txt"); }\n')
+    commit(stale, 'build(sample): change install destination')
+    plan(stale)
+    put(stale, 'zig-out/app.txt', 'previous output')
+    put(stale, 'dist/app.txt', 'previous install')
+    put(stale, 'zig-out/zig-publish-receipt.json', 'previous receipt')
+    put(stale, 'zig-out/other.txt', 'unrelated output')
+    run(stale, 'zig-publish', 'build', '--planned', rc=8, contains='MissingBuildOutput')
+    assert (stale / 'dist/app.txt').read_text() == 'previous install'
+    assert (stale / 'zig-out/other.txt').read_text() == 'unrelated output'
+    assert not (stale / 'zig-out/zig-publish-receipt.json').exists()
+    put(stale, 'zig-publish.json', '{"name":"hello"}')
+    for cmd in ('build', 'verify'):
+        run(stale, 'zig-publish', cmd, '--planned', rc=8, contains='MissingVersionPolicy')
+
     nested = base / 'nested'
     fixture(nested)
     put(nested, 'build.zig', 'const std = @import("std");\n'
@@ -331,13 +416,54 @@ def main(base):
                    env=env, timeout=45, check=True)
     assert (nested / 'dist/app.txt').read_bytes() == (nested / 'source.txt').read_bytes()
 
+    downgrade = base / 'downgrade'
+    fixture(downgrade)
+    zon = downgrade / 'build.zig.zon'
+    put(downgrade, zon.name, zon.read_text().replace('0.0.0', '0.8.0'))
+    commit(downgrade, 'build(sample): import existing package', TRAILERS | {'Affected': zon.name})
+    state = release_state(downgrade)
+    for args in [('patch',), ('plan',), ('0.2.0',), ('plan', '--bump', '0.2.0')]:
+        run(downgrade, 'zig-release', *args, rc=1, stdin='y\n', contains='FirstReleaseDowngrade')
+        assert release_state(downgrade) == state and not (downgrade / PLAN).exists()
+    run(downgrade, 'zig-release', 'plan', '--bump', '0.8.0')
+    assert json.loads((downgrade / PLAN).read_bytes())['proposed_tag'] == 'v0.8.0'
+
     legacy = base / 'legacy'
     fixture(legacy)
     legacy_before = release_state(legacy)
+    put(legacy, 'source.txt', 'pending index edit')
+    run(legacy, 'git', 'add', 'source.txt')
+    run(legacy, 'zig-release', 'patch', stdin='y\n', rc=1, contains='DirtyWorkTree')
+    assert run(legacy, 'git', 'show', ':source.txt') == 'pending index edit'
+    put(legacy, 'source.txt', 'release artifact\n')
+    run(legacy, 'git', 'add', 'source.txt')
+    for name in ('build.zig.zon', 'CHANGELOG.md', 'source.txt'):
+        path = legacy / name
+        original_content = path.read_bytes() if path.exists() else None
+        path.write_bytes((original_content or b'') + b'// pending work\n')
+        dirty = release_state(legacy)
+        run(legacy, 'zig-release', 'patch', stdin='y\n', rc=1, contains='DirtyWorkTree')
+        assert release_state(legacy) == dirty
+        if original_content is None:
+            path.unlink()
+        else:
+            path.write_bytes(original_content)
     run(legacy, 'zig-release', 'invalid', stdin='y\n', rc=1)
     assert release_state(legacy) == legacy_before
     run(legacy, 'zig-release', 'patch', stdin='n\n')
     assert release_state(legacy) == legacy_before
+    with subprocess.Popen(['zig-release', 'patch'], cwd=legacy, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        prompt = b''
+        while not prompt.endswith(b'(y/N) '):
+            part = child.stdout.read(1)
+            assert part, prompt
+            prompt += part
+        run(legacy, 'git', 'tag', 'v0.1.0')
+        out, err = child.communicate(b'y\n', timeout=15)
+        assert child.returncode == 1 and b'StalePlan' in err, (out, err)
+    assert release_state(legacy)[0] == legacy_before[0]
+    run(legacy, 'git', 'tag', '-d', 'v0.1.0')
     run(legacy, 'zig-release', 'patch', stdin='y\n', contains='locally')
     assert run(legacy, 'git', 'tag', '--list').strip() == 'v0.0.1'
     run(legacy, 'zig-release', '0.0.0', stdin='y\n', rc=1)

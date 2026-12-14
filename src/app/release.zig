@@ -69,7 +69,15 @@ pub fn run(io: std.Io, alloc: std.mem.Allocator, cfg: ReleaseConfig, repo_url: [
         return;
     }
 
+    try git_mod.requireClean(io, alloc, null);
     if (!std.mem.eql(u8, head, try plans.head(io, alloc))) return error.StalePlan;
+    const latest = try detectReleaseBase(io, alloc, head);
+    if (!std.mem.eql(u8, latest_tag, latest)) return error.StalePlan;
+    if (latest.len != 0) {
+        const ref = try std.fmt.allocPrint(alloc, "refs/tags/{s}^{{commit}}", .{latest});
+        const base = try git_mod.run(io, alloc, &.{ "rev-parse", "--verify", "--end-of-options", ref });
+        if (!std.mem.eql(u8, base, proposal.plan.base_ref.?)) return error.StalePlan;
+    }
     try apply(io, alloc, cfg, latest_tag, current_tag, version, changelog, push);
 }
 

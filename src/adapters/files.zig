@@ -12,6 +12,25 @@ pub const Errors = error{
 
 const Text = []const u8;
 
+pub fn packageVersion(io: std.Io, a: std.mem.Allocator) !Text {
+    const dir = std.Io.Dir.cwd();
+    const file = "build.zig.zon";
+    if ((try dir.statFile(io, file, .{ .follow_symlinks = false })).kind != .file) return error.UnsafeProjectPath;
+    const bytes = try dir.readFileAllocOptions(io, file, a, .limited(1024 * 1024), .of(u8), 0);
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const manifest = std.zon.parse.fromSlice(struct { version: Text }, .{
+        .gpa = a,
+        .arena = a,
+        .source = bytes,
+        .diagnostics = &diagnostics,
+        .ignore_unknown_fields = true,
+    }) catch return error.InvalidBuildZon;
+    _ = try std.SemanticVersion.parse(manifest.version);
+    const unchanged = try replaceVersionByPattern(a, bytes, ".version = \"{{version}}\"", manifest.version);
+    if (!std.mem.eql(u8, bytes, unchanged)) return error.InvalidBuildZon;
+    return manifest.version;
+}
+
 pub fn loadReleaseConfig(io: std.Io, alloc: std.mem.Allocator, path: Text) !ReleaseConfig {
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, alloc, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => return config_mod.defaultReleaseConfig(),

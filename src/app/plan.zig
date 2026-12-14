@@ -72,6 +72,11 @@ fn initialBase(io: std.Io, a: Allocator, base: Text, code_head: Text) !Text {
 pub fn fromTag(io: std.Io, a: Allocator, cfg: config.ReleaseConfig, repo_url: Text, code_head: Text, bump: Text, previous_tag: Text, initial_base: ?Text) !Proposal {
     const current = if (previous_tag.len == 0) [3]u32{ 0, 0, 0 } else try version.parseVersion(previous_tag, cfg.tag_prefix);
     const next = try version.bumpVersion(current, bump);
+    if (previous_tag.len == 0) {
+        const declared = try std.SemanticVersion.parse(try @import("../adapters/files.zig").packageVersion(io, a));
+        const proposal: std.SemanticVersion = .{ .major = next[0], .minor = next[1], .patch = next[2] };
+        if (proposal.order(declared) == .lt) return error.FirstReleaseDowngrade;
+    }
     const root = try git.run(io, a, &.{ "rev-parse", "--show-toplevel" });
     const base_ref: ?Text = if (previous_tag.len != 0) blk: {
         const ref = try std.fmt.allocPrint(a, "refs/tags/{s}^{{commit}}", .{previous_tag});

@@ -1,11 +1,12 @@
 .{
     .name = .zig_release,
-    .version = "0.2.0",
+    .version = "0.3.0",
     .fingerprint = 0xedd745451ddf739e,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},
     .paths = .{
         "README.md",
+        "LICENSE",
         "build.zig",
         "build.zig.zon",
         "src",
