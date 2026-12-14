@@ -4,7 +4,9 @@
 
 Cross-platform release tool for Zig projects. Generates a changelog, bumps the version and creates a local Git tag. Pushing requires `--push`.
 
-Zero external dependencies. Pure Zig. Works on Windows/Linux/macOS.
+Build with Zig 0.17.1; Git is required at runtime. Run `zig build` here and add `zig-out/bin` to `PATH` for standalone CLI use.
+
+[CLI walkthrough](docs/01-快速开始.md) · [Local build dependency](docs/02-已有项目接入指南.md) · [Reviewed release example](docs/05-三工具联合发布指南.md) (guides in Chinese). Use a fresh temporary Git repository for the [sample](examples/minimal-release/), not this repository. For the build dependency below, place the entry inside `.dependencies` and supply a pinned commit and its Zig package hash.
 
 ## Usage in Your Project
 

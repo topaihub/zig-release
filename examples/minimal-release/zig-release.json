@@ -1,0 +1,4 @@
+{
+  "header": "# Sample changelog\n\n",
+  "types": [{ "type": "feat", "section": "Sample changes" }]
+}

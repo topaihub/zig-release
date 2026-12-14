@@ -4,13 +4,19 @@
 
 Zig 项目的跨平台发布工具。生成 CHANGELOG、更新版本号并创建本地 tag。推送需显式指定 `--push`。
 
-零外部依赖，纯 Zig，Windows/Linux/macOS 通用。
+构建使用 Zig 0.17.1，运行需要 Git。下面的中文演练使用 PowerShell 7.3+。
+
+## 集成指南
+
+- **独立 CLI**：[01 安装与临时仓库](docs/01-快速开始.md) → [03 配置与版本](docs/03-配置与版本管理.md) → [04 提交协议](docs/04-提交协议规范.md)。
+- **构建依赖**：[02 已有项目接入与离线示例](docs/02-已有项目接入指南.md)，适用于 `zig build release`。
+- **审核发布**：[05 三工具联合验收与失败恢复](docs/05-三工具联合发布指南.md)，接续 01、03、04 的[最小项目](examples/minimal-release/)。先核对预览和凭证，再决定是否创建本地标签。
 
 ## 在你的项目中使用
 
 ### 1. 添加依赖
 
-`build.zig.zon`:
+在业务项目的 `build.zig.zon` 的 `.dependencies` 内添加以下条目。替换为审核过的完整提交和对应的 Zig 包哈希；无需网络的可运行版本见[本地依赖示例](examples/build-step/build.zig.zon)。
 
 ```zig
 .@"zig-release" = .{

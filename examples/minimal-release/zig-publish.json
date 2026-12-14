@@ -1,0 +1,5 @@
+{
+  "toolchain": { "zig": "0.17.1" },
+  "build": [{ "program": "zig", "args": ["build", "install"] }],
+  "artifacts": [{ "source": "zig-out/message.txt", "destination": "message.txt" }]
+}

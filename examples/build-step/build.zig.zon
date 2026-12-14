@@ -1,0 +1,9 @@
+.{
+    .name = .fixture,
+    .version = "0.0.0",
+    .fingerprint = 0x05e540ee54771320,
+    .dependencies = .{
+        .@"zig-release" = .{ .path = "../tool" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon" },
+}

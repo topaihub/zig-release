@@ -1,0 +1,4 @@
+.zig-release/
+.zig-cache/
+zig-out/
+dist/

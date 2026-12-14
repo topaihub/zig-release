@@ -1,0 +1,12 @@
+feat(sample): install the sample message
+
+why: provide a reproducible first release
+what: install the message as a local artifact
+contract: copy message.txt without changing its bytes
+
+Change-Class: build
+Docs-Impact: update
+Release-Note: yes
+Affected: build.zig
+Affected: message.txt
+Verification: zig build install
