@@ -26,10 +26,13 @@ pub fn build(b: *std.Build) void {
     const self_release = b.addRunArtifact(release_exe);
     self_release.setCwd(b.path("."));
     self_release.addPassthruArgs();
-    const release_step = b.step("release", "Tag and push a new release (-- patch|minor|major)");
+    const release_step = b.step("release", "Prepare a local release (-- patch|minor|major)");
     release_step.dependOn(&self_release.step);
 
     const test_step = b.step("test", "Run unit tests");
+    // Imported modules do not register their own tests with consumer test roots.
+    const unit_tests = b.addTest(.{ .root_module = zig_release_module });
+    test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     const test_files = [_][]const u8{
         "tests/cli_test.zig",
         "tests/git_test.zig",
@@ -58,7 +61,7 @@ pub fn addReleaseStep(
         config_path: ?[]const u8 = null,
     },
 ) void {
-    const release_step = b.step("release", "Tag and push a new release (-- patch|minor|major)");
+    const release_step = b.step("release", "Prepare a local release (-- patch|minor|major)");
     const release_exe = dep.artifact("zig-release");
     const run = b.addRunArtifact(release_exe);
     run.setCwd(b.path("."));
@@ -70,6 +73,6 @@ pub fn addReleaseStep(
         run.addArg("--config");
         run.addArg(path);
     }
-    if (b.args) |a| run.addArgs(a);
+    run.addPassthruArgs();
     release_step.dependOn(&run.step);
 }

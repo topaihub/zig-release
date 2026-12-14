@@ -183,24 +183,10 @@ pub fn mergeReleaseConfigObject(alloc: std.mem.Allocator, cfg: *ReleaseConfig, r
 pub fn parseReleaseConfig(alloc: std.mem.Allocator, bytes: []const u8) !ReleaseConfig {
     var cfg = defaultReleaseConfig();
     const parsed = try std.json.parseFromSlice(std.json.Value, alloc, bytes, .{});
+    defer parsed.deinit();
     const root = try parseJsonObject(parsed.value);
     try mergeReleaseConfigObject(alloc, &cfg, root);
     return cfg;
-}
-
-/// Load release config from a file path. Returns defaults if file not found.
-/// Requires `io` for filesystem access.
-pub fn loadReleaseConfig(io: std.Io, alloc: std.mem.Allocator, config_path: []const u8) !ReleaseConfig {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(
-        io,
-        config_path,
-        alloc,
-        std.Io.Limit.limited(1024 * 1024),
-    ) catch |err| switch (err) {
-        error.FileNotFound => return defaultReleaseConfig(),
-        else => return err,
-    };
-    return parseReleaseConfig(alloc, bytes);
 }
 
 // --- Tests ---

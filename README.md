@@ -2,7 +2,7 @@
 
 # zig-release
 
-Cross-platform release tool for Zig projects. Auto-generates CHANGELOG, bumps version, tags, and pushes to trigger CI.
+Cross-platform release tool for Zig projects. Generates a changelog, bumps the version and creates a local Git tag. Pushing requires `--push`.
 
 Zero external dependencies. Pure Zig. Works on Windows/Linux/macOS.
 
@@ -46,6 +46,47 @@ zig build release -- minor    # v1.0.0 -> v1.1.0
 zig build release -- major    # v1.0.0 -> v2.0.0
 zig build release -- 2.5.0    # specify version directly
 ```
+
+### Reviewed release plan
+
+Run these commands from the project root with the three CLIs on `PATH`:
+
+```sh
+zig-release plan --bump patch
+zig-wiki report --release-plan .zig-release/plan.json
+# Review and commit documentation, then build and verify for this exact plan.
+zig-publish build --release-plan .zig-release/plan.json
+zig-publish verify --release-plan .zig-release/plan.json
+zig-release finalize --plan .zig-release/plan.json --yes
+```
+
+`plan` writes a new file and refuses to overwrite an existing plan. Keep
+`.zig-release/` out of version control. It records full commit IDs, the changed
+paths and each commit's trailers. The base is `null` on a first release. The
+report and changelog preview cover the pinned code scope. Later commits may
+change only `docs/` and `wiki/`.
+
+Use `type(scope): subject`, a body with `why:`, `what:` and `contract:`, and
+trailers `Change-Class`, `Docs-Impact`, `Release-Note`, `Affected` and
+`Verification`. Repeat `Affected` or `Verification` as needed. A breaking
+commit uses `!` and a `BREAKING CHANGE` migration trailer. Incomplete commits
+can appear in a plan but prevent finalization.
+
+`Docs-Impact: update` requires adding or modifying a Markdown page under
+`wiki/active/` in that same commit. `Affected` is checked against the entire
+release diff. In both workflows, `Release-Note: no` excludes a commit from the
+changelog, not from review. Valid types with `Release-Note: yes` but no
+configured section appear under **Other changes**.
+
+`finalize` recomputes the plan from Git, requires a clean worktree and runs
+`zig-wiki check` and `zig-publish verify --release-plan <path>`. A standalone
+`zig-publish verify` only checks structure; it does not replace a matching
+build receipt. Finalization never rebuilds artifacts. After `--yes`, the
+release commit and tag are local unless you also pass `--push`. The legacy
+positional workflow still requires its interactive confirmation.
+
+Run `python tests/release_flow.py` with all three built CLIs on `PATH` to
+verify the handoff in disposable Git repositories.
 
 ## Configuration
 
@@ -105,8 +146,8 @@ Example:
 5. Updates `CHANGELOG.md`
 6. Updates version in `build.zig.zon`
 7. Optionally updates additional configured `versionFiles`
-7. git commit → tag → push
-8. Triggers GitHub Actions / CI build
+8. Creates a local Git commit and tag
+9. Pushes both to `origin` when `--push` is supplied
 
 ## Commit Categories
 
@@ -125,10 +166,14 @@ Example:
 When no prior git tag exists, `zig-release` automatically detects this as a first release:
 
 - Version starts from `0.0.0` and bumps according to the specified strategy (e.g., `patch` → `0.0.1`)
-- Changelog includes all non-merge commits up to `HEAD` (no range filter)
+- The changelog considers all non-merge commits up to `HEAD`, subject to note and section rules
 - No synthesized fake tags — the first-release path is explicit
 
-Recommended repo state before first release: at least one conventional commit so the changelog has content.
+Both flows require an increasing `MAJOR.MINOR.PATCH` of three unsigned 32-bit
+integers without leading zeros. Do not pass a tag prefix in an explicit version.
+The interactive command requires the nearest tag to match `tagPrefix` and the
+version format. Git errors, shallow clones and malformed tags do not count as a
+first release. Plans select reachable tags matching `<tagPrefix>[0-9]*`.
 
 ## Git Diagnostics
 
@@ -138,28 +183,26 @@ When a git command fails, `zig-release` captures both stdout and stderr from the
 
 ```
 src/
-├── main.zig        ← thin entry point (bootstrap only)
-├── root.zig        ← package root, re-exports modules
-├── app.zig         ← release orchestration
-├── cli.zig         ← CLI argument parsing
-├── config.zig      ← config defaults + JSON parsing
-├── git.zig         ← git subprocess execution + diagnostics
-├── version.zig     ← version parse/bump/format
-├── template.zig    ← {{token}} rendering
-├── changelog.zig   ← changelog generation + linkification
-└── files.zig       ← file read/write + version replacement
+├── main.zig        ← process entry point
+├── root.zig        ← internal test root
+├── cli/            ← argument parsing and usage
+├── app/            ← plans, review gates and interactive release workflow
+├── core/           ← pure configuration, protocol, versions and changelog rendering
+└── adapters/       ← Git, file operations and external checks
 ```
 
 ## Notes
 
 - Existing behavior stays the same if `zig-release.json` is missing.
+- Changes are staged before installation. Replacement is atomic per file, not across the entire release. Only a missing changelog is created; unreadable files and inputs reaching the 1 MiB limit abort the release.
 - The recommended consumer workflow is a dedicated `CHANGELOG.md`; keep release history out of README files.
 - `versionFiles` are best used for projects that still need an extra version constant. New projects should prefer a single source of truth from `build.zig.zon`.
 
 ## Requirements
 
-- Zig 0.16.0+
+- Zig 0.17.1+
 - Git
+- Reviewed releases also require `zig-wiki` and a `zig-publish` supporting `--release-plan`.
 
 ## License
 

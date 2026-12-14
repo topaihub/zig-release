@@ -2,7 +2,7 @@
 
 # zig-release
 
-Zig 项目的跨平台发布工具。自动生成 CHANGELOG、更新版本号、打 tag、推送触发 CI。
+Zig 项目的跨平台发布工具。生成 CHANGELOG、更新版本号并创建本地 tag。推送需显式指定 `--push`。
 
 零外部依赖，纯 Zig，Windows/Linux/macOS 通用。
 
@@ -46,6 +46,29 @@ zig build release -- minor    # v1.0.0 -> v1.1.0
 zig build release -- major    # v1.0.0 -> v2.0.0
 zig build release -- 2.5.0    # 直接指定版本号
 ```
+
+### 计划与审核
+
+在项目根目录运行以下命令，并确保三个 CLI 均在 `PATH` 上。
+
+```sh
+zig-release plan --bump patch
+zig-wiki report --release-plan .zig-release/plan.json
+# 审核并提交文档变更后，按同一计划构建并校验发布产物。
+zig-publish build --release-plan .zig-release/plan.json
+zig-publish verify --release-plan .zig-release/plan.json
+zig-release finalize --plan .zig-release/plan.json --yes
+```
+
+计划固定代码提交范围，首次发布的 `base_ref` 为 `null`。`plan` 只创建新计划文件，请将 `.zig-release/` 排除在版本控制之外。计划生成后的提交只可改动 `docs/` 和 `wiki/`。
+
+提交要求 `type(scope): subject`、`why:`、`what:`、`contract:` 正文和 `Change-Class`、`Docs-Impact`、`Release-Note`、`Affected`、`Verification` trailers。字段不完整时仍可预览，`finalize` 会拒绝。破坏性变更需同时写 `!` 和带迁移说明的 `BREAKING CHANGE`。
+
+`Docs-Impact: update` 要求同一提交在 `wiki/active/` 下新增或修改 Markdown 页面。`Affected` 仍按整个发布范围的差异核对。两种发布流程都将 `Release-Note: no` 的提交排除在更新日志之外，但不跳过审核。标记为 `Release-Note: yes` 且未配置分组的合法类型归入 **Other changes**。
+
+`finalize` 重新核对 Git 计划，要求工作树干净，并执行 `zig-wiki check` 和 `zig-publish verify --release-plan <path>`。单独的 `zig-publish verify` 只检查结构，不能代替与计划匹配的构建凭据。发布时不会自动重新构建。`--yes` 确认创建本地提交和 tag，另加 `--push` 才推送。原位置参数入口仍需交互确认。
+
+三个 CLI 均在 `PATH` 后，运行 `python tests/release_flow.py` 可在临时 Git 仓库验证完整流程。
 
 ## 配置
 
@@ -105,8 +128,8 @@ zig build release -- 2.5.0    # 直接指定版本号
 5. 更新 `CHANGELOG.md`
 6. 更新 `build.zig.zon` 中的版本号
 7. 按配置更新额外的 `versionFiles`
-8. git commit → tag → push
-8. 触发 GitHub Actions / CI 构建发布
+8. 创建本地提交和 tag
+9. 指定 `--push` 时推送到 `origin`
 
 ## Commit 分类
 
@@ -125,10 +148,10 @@ zig build release -- 2.5.0    # 直接指定版本号
 当仓库没有任何 git tag 时，`zig-release` 自动识别为首次发布：
 
 - 版本从 `0.0.0` 开始，按指定策略递增（如 `patch` → `0.0.1`）
-- Changelog 包含所有非 merge commit（不做范围过滤）
+- 处理所有非 merge commit，再按发布说明和分组规则生成更新日志
 - 不会合成假 tag — 首次发布路径是显式处理的
 
-建议首次发布前的仓库状态：至少有一个 conventional commit，这样 changelog 才有内容。
+两种流程都只接受严格递增的 `MAJOR.MINOR.PATCH`，每段为无前导零的 32 位无符号整数。直接指定版本时不加 tag 前缀。交互模式要求最近的 tag 符合 `tagPrefix` 和版本格式，Git 错误、浅克隆或非法 tag 不会被视为首次发布。计划模式选择匹配 `<tagPrefix>[0-9]*` 的可达 tag。
 
 ## Git 诊断
 
@@ -138,28 +161,26 @@ zig build release -- 2.5.0    # 直接指定版本号
 
 ```
 src/
-├── main.zig        ← 薄入口（仅引导）
-├── root.zig        ← 包根，重导出模块
-├── app.zig         ← 发布编排
-├── cli.zig         ← CLI 参数解析
-├── config.zig      ← 配置默认值 + JSON 解析
-├── git.zig         ← git 子进程执行 + 诊断
-├── version.zig     ← 版本解析/递增/格式化
-├── template.zig    ← {{token}} 渲染
-├── changelog.zig   ← changelog 生成 + 链接化
-└── files.zig       ← 文件读写 + 版本替换
+├── main.zig        ← 进程入口
+├── root.zig        ← 内部测试入口
+├── cli/            ← 参数解析、用法提示
+├── app/            ← 计划、审核和交互发布流程编排
+├── core/           ← 配置、提交协议、版本和更新日志的纯逻辑
+└── adapters/       ← Git、文件操作和外部校验
 ```
 
 ## 说明
 
 - 如果没有 `zig-release.json`，现有行为保持不变。
+- 所有文件先准备好再逐个原子替换，整个发布不是单一事务。仅当更新日志不存在时才创建；文件不可读或达到 1 MiB 读取上限会中止发布。
 - 推荐消费端使用独立的 `CHANGELOG.md`，不要把发布历史嵌进 README。
 - `versionFiles` 适合仍然需要额外版本常量的项目；新项目更推荐把 `build.zig.zon` 作为唯一版本来源。
 
 ## 要求
 
-- Zig 0.16.0+
+- Zig 0.17.1+
 - Git
+- 审核发布另需 `zig-wiki` 和支持 `--release-plan` 的 `zig-publish`。
 
 ## License
 

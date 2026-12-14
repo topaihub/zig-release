@@ -1,20 +1,19 @@
-/// zig-release package root.
-/// Re-exports modules for internal use and testing.
-pub const cli = @import("cli.zig");
-pub const config = @import("config.zig");
-pub const git = @import("git.zig");
-pub const version = @import("version.zig");
-pub const template = @import("template.zig");
-pub const changelog = @import("changelog.zig");
-pub const files = @import("files.zig");
-pub const app = @import("app.zig");
+//! Internal test root. The public build integration lives in build.zig.
+pub const cli = @import("cli/args.zig");
+pub const git = @import("adapters/git.zig");
+pub const app = @import("app/workflow.zig");
+pub const version = @import("core/version.zig");
 
-// Force test runner to discover all module tests
-comptime {
-    _ = @import("version.zig");
-    _ = @import("template.zig");
-    _ = @import("config.zig");
-    _ = @import("changelog.zig");
-    _ = @import("files.zig");
-    _ = @import("app.zig");
+test {
+    _ = cli;
+    _ = git;
+    _ = app;
+    _ = version;
+    _ = @import("app/release.zig");
+    _ = @import("app/plan.zig");
+    _ = @import("core/template.zig");
+    _ = @import("core/config.zig");
+    _ = @import("core/protocol.zig");
+    _ = @import("core/changelog.zig");
+    _ = @import("adapters/files.zig");
 }

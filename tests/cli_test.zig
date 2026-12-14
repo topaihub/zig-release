@@ -2,19 +2,19 @@ const std = @import("std");
 const cli = @import("zig-release").cli;
 
 test "cli defaults" {
-    const cfg = cli.parseArgsSlice(&.{"zig-release"});
+    const cfg = try cli.parseArgsSlice(&.{"zig-release"});
     try std.testing.expectEqualStrings("", cfg.repo_url);
     try std.testing.expectEqualStrings("patch", cfg.bump);
     try std.testing.expectEqualStrings("zig-release.json", cfg.config_path);
 }
 
 test "cli parses positional bump" {
-    const cfg = cli.parseArgsSlice(&.{"zig-release", "minor"});
+    const cfg = try cli.parseArgsSlice(&.{ "zig-release", "minor" });
     try std.testing.expectEqualStrings("minor", cfg.bump);
 }
 
 test "cli parses repo and config flags" {
-    const cfg = cli.parseArgsSlice(&.{
+    const cfg = try cli.parseArgsSlice(&.{
         "zig-release",
         "--repo",
         "https://example.com/repo",
@@ -28,6 +28,6 @@ test "cli parses repo and config flags" {
 }
 
 test "cli preserves explicit version" {
-    const cfg = cli.parseArgsSlice(&.{"zig-release", "2.5.0"});
+    const cfg = try cli.parseArgsSlice(&.{ "zig-release", "2.5.0" });
     try std.testing.expectEqualStrings("2.5.0", cfg.bump);
 }

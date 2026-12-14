@@ -1,5 +1,6 @@
 const std = @import("std");
 const template = @import("template.zig");
+const protocol = @import("protocol.zig");
 const config_mod = @import("config.zig");
 
 const ReleaseConfig = config_mod.ReleaseConfig;
@@ -10,7 +11,7 @@ pub fn matchesType(msg: []const u8, prefix: []const u8) bool {
     if (!std.mem.startsWith(u8, msg, prefix)) return false;
     if (msg.len <= prefix.len) return false;
     const next = msg[prefix.len];
-    return next == ':' or next == '(';
+    return next == ':' or next == '(' or std.mem.startsWith(u8, msg[prefix.len..], "!:");
 }
 
 fn defaultCommitUrl(alloc: std.mem.Allocator, repo_url: []const u8, hash: []const u8) ![]const u8 {
@@ -108,7 +109,24 @@ pub fn linkifyMessage(alloc: std.mem.Allocator, message: []const u8, cfg: Releas
     return out;
 }
 
-/// Generate a changelog section from git log output.
+pub const Entry = struct {
+    hash: []const u8,
+    message: []const u8,
+    note: ?[]const u8 = null,
+
+    fn belongsTo(self: Entry, cfg: ReleaseConfig, i: usize) bool {
+        const note = self.note orelse "";
+        if (std.mem.eql(u8, note, "no")) return false;
+        if (i < cfg.types.len) return matchesType(self.message, cfg.types[i].type_name);
+        if (!std.mem.eql(u8, note, "yes")) return false;
+        const end = std.mem.findAny(u8, self.message, "(:!") orelse return false;
+        if (std.meta.stringToEnum(protocol.CommitType, self.message[0..end]) == null) return false;
+        for (cfg.types) |section| if (matchesType(self.message, section.type_name)) return false;
+        return true;
+    }
+};
+
+/// Render only note-eligible entries, retaining the original subject and links.
 pub fn generateChangelog(
     alloc: std.mem.Allocator,
     cfg: ReleaseConfig,
@@ -117,7 +135,7 @@ pub fn generateChangelog(
     current_tag: []const u8,
     version: []const u8,
     date: []const u8,
-    log: []const u8,
+    log: []const Entry,
 ) ![]const u8 {
     var buf: std.ArrayListUnmanaged(u8) = .empty;
     errdefer buf.deinit(alloc);
@@ -147,18 +165,16 @@ pub fn generateChangelog(
     try buf.appendSlice(alloc, date);
     try buf.appendSlice(alloc, ")\n");
 
-    for (cfg.types) |section| {
+    for (0..cfg.types.len + 1) |i| {
         var found = false;
-        var lines = std.mem.splitScalar(u8, log, '\n');
-        while (lines.next()) |line| {
-            if (line.len < 42) continue;
-            const hash = line[0..40];
-            const msg = line[41..];
-            if (!matchesType(msg, section.type_name)) continue;
-
+        for (log) |entry| {
+            if (!entry.belongsTo(cfg, i)) continue;
+            const hash = entry.hash;
+            const msg = entry.message;
+            if (hash.len != 40 and hash.len != 64) continue;
             if (!found) {
                 try buf.appendSlice(alloc, "\n### ");
-                try buf.appendSlice(alloc, section.section);
+                try buf.appendSlice(alloc, if (i == cfg.types.len) "Other changes" else cfg.types[i].section);
                 try buf.appendSlice(alloc, "\n\n");
                 found = true;
             }
@@ -222,9 +238,14 @@ test "generateChangelog uses config-driven links and sections" {
         .skip = .{},
     };
 
-    const log =
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa feat: add thing for #12 by @sol\n" ++
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb fix: ignored";
+    const log: []const Entry = &.{
+        .{ .hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", .message = "feat: add thing for #12 by @sol" },
+        .{ .hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", .message = "fix: ignored" },
+        .{ .hash = "cccccccccccccccccccccccccccccccccccccccc", .message = "feat(hidden): omit this", .note = "no" },
+        .{ .hash = "dddddddddddddddddddddddddddddddddddddddd", .message = "build(release): ship this", .note = "yes" },
+        .{ .hash = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", .message = "test(release): cover this", .note = "yes" },
+        .{ .hash = "ffffffffffffffffffffffffffffffffffffffff", .message = "revert(release): undo this", .note = "yes" },
+    };
 
     const result = try generateChangelog(
         std.testing.allocator,
@@ -244,6 +265,11 @@ test "generateChangelog uses config-driven links and sections" {
     try std.testing.expect(std.mem.indexOf(u8, result, "example.com/sol") != null);
     try std.testing.expect(std.mem.indexOf(u8, result, "commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != null);
     try std.testing.expect(std.mem.indexOf(u8, result, "fix: ignored") == null);
+    try std.testing.expect(std.mem.indexOf(u8, result, "omit this") == null);
+    try std.testing.expect(std.mem.indexOf(u8, result, "### Other changes") != null);
+    try std.testing.expect(std.mem.indexOf(u8, result, "ship this") != null);
+    try std.testing.expect(std.mem.indexOf(u8, result, "cover this") != null);
+    try std.testing.expect(std.mem.indexOf(u8, result, "undo this") != null);
 }
 
 test "generateChangelog fallback to repo_url links" {
@@ -262,7 +288,7 @@ test "generateChangelog fallback to repo_url links" {
         .skip = .{},
     };
 
-    const log = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa feat: something new";
+    const log: []const Entry = &.{.{ .hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", .message = "feat: something new" }};
 
     const result = try generateChangelog(
         std.testing.allocator,
