@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.4.0](https://github.com/topaihub/zig-release/releases/tag/v0.4.0) (2026-12-15)
+
+- 计划生成和发布确认失败时自动写入本机脱敏日志。用 `zig-release logs --last` 查看失败阶段和子工具退出码。
+- `finalize` 转发校验输出失败时保留原始校验错误。工作目录不可读或历史日志被并发清理时仍可记录或查看可用信息。
+
+[比较 v0.3.0 与 v0.4.0](https://github.com/topaihub/zig-release/compare/v0.3.0...v0.4.0)
+
 ## [v0.3.0](https://github.com/topaihub/zig-release/releases/tag/v0.3.0) (2026-12-14)
 
 ### 新功能
